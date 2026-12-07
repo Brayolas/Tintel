@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Politica de Privacidad — Tintel</title>
+  <meta
+    name="description"
+    content="Politica de Privacidad de Tintel: almacenamiento local-first y uso limitado de Google Drive API (drive.appdata)."
+  />
+  <style>
+    :root {
+      --bg: #0d0e11;
+      --surface: #181a20;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f4f4f5;
+      --muted: #b4b4bd;
+      --accent: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 40px 24px 72px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 17px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      color: #09090b;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    header a.back {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    header a.back:hover {
+      text-decoration: underline;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(26px, 4vw, 34px);
+      letter-spacing: -0.02em;
+    }
+
+    .updated {
+      margin: 0 0 32px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 10px;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: #e4e4e7;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="./">
+        <span class="brand-mark">T</span>
+        <span>Tintel</span>
+      </a>
+      <a class="back" href="./">Volver al inicio</a>
+    </header>
+
+    <main>
+      <h1>Politica de Privacidad de Tintel</h1>
+      <p class="updated">Ultima actualizacion: diciembre de 2026</p>
+
+      <section>
+        <h2>1. Informacion general y enfoque local-first</h2>
+        <p>
+          <strong>Tintel</strong> es una aplicacion de cuadernos y notas digitales disenada bajo una arquitectura local-first. Todos los cuadernos, paginas, trazos, imagenes y archivos PDF creados o importados por el usuario se almacenan localmente en su propio dispositivo.
+        </p>
+        <p>
+          Tintel no opera servidores propios para alojar contenido de usuarios, no incluye telemetria publicitaria ni vende, alquila o comparte datos personales con terceros.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Datos de Google a los que accede la aplicacion (opcional)</h2>
+        <p>
+          El uso de una cuenta de Google es completamente opcional y solo se activa cuando el usuario inicia sesion expresamente mediante el boton "Conectar con Google" para habilitar la sincronizacion entre sus propios dispositivos.
+        </p>
+        <p>Cuando el usuario autoriza la conexion, Tintel solicita unicamente los siguientes permisos (scopes) de Google OAuth 2.0:</p>
+        <ul>
+          <li>
+            <code>https://www.googleapis.com/auth/drive.appdata</code>: permite crear, leer, actualizar y eliminar archivos exclusivamente dentro de la carpeta privada oculta de datos de la aplicacion (<code>appDataFolder</code>) del Google Drive del usuario. Tintel <strong>no tiene acceso</strong> al resto de los archivos, carpetas ni documentos de Google Drive del usuario.
+          </li>
+          <li>
+            <code>https://www.googleapis.com/auth/userinfo.email</code> y <code>https://www.googleapis.com/auth/userinfo.profile</code>: se utilizan unicamente para mostrar el nombre y la direccion de correo electronico de la cuenta conectada dentro del panel de sincronizacion de la aplicacion.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>3. Uso y almacenamiento de la informacion</h2>
+        <ul>
+          <li>
+            <strong>Sincronizacion directa</strong>: los cuadernos, metadatos de carpetas y recursos adjuntos se transfieren directamente desde el dispositivo del usuario hacia su propio espacio privado <code>appDataFolder</code> en Google Drive a traves de HTTPS.
+          </li>
+          <li>
+            <strong>Proteccion de credenciales locales</strong>: los tokens de autenticacion OAuth se guardan localmente en el equipo del usuario cifrados mediante el almacenamiento seguro del sistema operativo (DPAPI de Windows a traves de <code>safeStorage</code> de Electron) y nunca se envian a servidores de terceros.
+          </li>
+          <li>
+            <strong>Camara (opcional)</strong>: si el usuario utiliza la opcion "Tomar foto (Camara)" para insertar una imagen en un cuaderno, la captura se procesa unicamente en el dispositivo local y no se transmite a ningun servicio externo salvo que el usuario tenga activa su propia sincronizacion con Google Drive.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. Cumplimiento de la Politica de Datos de Usuario de los Servicios API de Google</h2>
+        <p>
+          El uso y la transferencia que haga Tintel de cualquier informacion recibida de las API de Google cumpliran estrictamente la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Politica de Datos de Usuario de los Servicios API de Google</a>, incluidos los requisitos de Uso Limitado (<em>Limited Use requirements</em>).
+        </p>
+        <p>
+          Los datos obtenidos mediante las API de Google no se utilizan para publicidad, elaboracion de perfiles ni entrenamiento de modelos de inteligencia artificial o aprendizaje automatico.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Control del usuario, desconexion y eliminacion de datos</h2>
+        <p>El usuario conserva en todo momento el control total sobre sus datos y permisos:</p>
+        <ul>
+          <li>
+            Puede desconectar su cuenta en cualquier momento desde el panel de <strong>Google Drive (appData)</strong> dentro de Tintel, lo que revoca el token y elimina las credenciales locales conservando sus cuadernos locales.
+          </li>
+          <li>
+            Puede revocar el acceso de Tintel en cualquier momento desde la configuracion de su cuenta de Google en <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.
+          </li>
+          <li>
+            Puede eliminar los datos almacenados por Tintel en Google Drive desde la configuracion de aplicaciones conectadas en Google Drive (<em>Configuracion -&gt; Administrar aplicaciones -&gt; Tintel -&gt; Eliminar datos ocultos de la aplicacion</em>).
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>6. Contacto</h2>
+        <p>
+          Si tienes preguntas o solicitudes relacionadas con esta Politica de Privacidad, puedes escribir a: <a href="mailto:brahianpalac@gmail.com">brahianpalac@gmail.com</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <span>Tintel — Politica de Privacidad</span>
+      <a href="./">Inicio</a>
+    </footer>
+  </div>
+</body>
+</html>
