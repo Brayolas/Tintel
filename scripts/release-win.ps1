@@ -141,9 +141,9 @@ if ($tintelBackups.Count -gt $KeepBackups) {
 }
 
 if ($SyncPrivateToGDrive) {
-    $gdriveScript = Join-Path $PSScriptRoot 'backup-private-to-gdrive.ps1'
+    $gdriveScript = Join-Path $root '.agents\scripts\backup-private-to-gdrive.ps1'
     if (Test-Path $gdriveScript) {
-        Write-Host "`nSincronizando respaldo privado a Google Drive..."
+        Write-Host "`nEjecutando hook local de respaldo privado..."
         & $gdriveScript
     }
 }
