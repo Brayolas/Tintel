@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tintel</string>
+    <string name="title_activity_main">Tintel</string>
+    <string name="package_name">com.tintel.app</string>
+    <string name="custom_url_scheme">com.tintel.app</string>
+</resources>
