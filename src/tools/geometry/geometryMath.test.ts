@@ -278,4 +278,61 @@ describe('geometryMath motor euclidiano e intersecciones', () => {
     // Punto interior (310, 305) -> 0 tangentes
     expect(buildTangentsToCircleFromPoint(circle, { x: 310, y: 305 }, 820, 1120, 8)).toEqual([]);
   });
+
+  it('recorta de forma deterministica una union en T formada tras recortar un lado intersecante (dos triangulos superpuestos)', () => {
+    const makeTriangle = (
+      id: string,
+      v0: { x: number; y: number },
+      v1: { x: number; y: number },
+      v2: { x: number; y: number }
+    ): InkStroke => ({
+      id,
+      tool: 'shape',
+      shapeKind: 'triangle',
+      shapePoints: [v0, v1, v2],
+      color: '#000000',
+      size: 2,
+      opacity: 1,
+      points: [v0, v1, v2, v0].map((p) => ({ x: p.x, y: p.y, pressure: 0.5 })),
+      bbox: {
+        minX: Math.min(v0.x, v1.x, v2.x),
+        minY: Math.min(v0.y, v1.y, v2.y),
+        maxX: Math.max(v0.x, v1.x, v2.x),
+        maxY: Math.max(v0.y, v1.y, v2.y),
+      },
+      createdAt: 1,
+    });
+
+    // Triangulo izquierdo con base inclinada ligeramente (como en capturas 6 y 7)
+    // y triangulo derecho cuyo lado izquierdo cruza la base del triangulo izquierdo formando T tras el primer corte
+    const tLeft = makeTriangle(
+      'tri_left',
+      { x: 100, y: 310 },
+      { x: 325, y: 298 },
+      { x: 180, y: 165 }
+    );
+    const tRight = makeTriangle(
+      'tri_right',
+      { x: 230, y: 375 },
+      { x: 520, y: 375 },
+      { x: 310, y: 170 }
+    );
+
+    // 1. Recortar el tramo medio del lado izquierdo de tri_right (entre la hipotenusa de tri_left y su base)
+    const cutRightPreview = computeTrimPreview({ x: 269, y: 275 }, [tLeft, tRight], 14);
+    expect(cutRightPreview).not.toBeNull();
+    expect(cutRightPreview!.targetStrokeId).toBe('tri_right');
+    expect(cutRightPreview!.cutPoints).toHaveLength(2);
+
+    const afterFirstTrim = [tLeft, ...cutRightPreview!.replacements];
+
+    // 2. Ahora recortar la punta sobresaliente de la base de tri_left en (295, 300):
+    // Debe detectar la interseccion en T contra el segmento inferior recortado de tri_right y conservar el tramo izquierdo
+    const cutLeftBasePreview = computeTrimPreview({ x: 295, y: 300 }, afterFirstTrim, 14);
+    expect(cutLeftBasePreview).not.toBeNull();
+    expect(cutLeftBasePreview!.targetStrokeId).toBe('tri_left');
+    expect(cutLeftBasePreview!.cutPoints).toHaveLength(1);
+    // Los reemplazos deben incluir los otros 2 lados del triangulo izquierdo + el tramo restante izquierdo de la base (total 3)
+    expect(cutLeftBasePreview!.replacements).toHaveLength(3);
+  });
 });

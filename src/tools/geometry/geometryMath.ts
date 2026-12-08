@@ -108,10 +108,15 @@ export function clipRayToPage(
   ];
 }
 
-function isParamInLineRange(t: number, kind: GeoLineSpec['kind']): boolean {
+function isParamInLineRange(
+  t: number,
+  kind: GeoLineSpec['kind'],
+  segLength = 100
+): boolean {
   if (kind === 'infinite') return true;
-  if (kind === 'ray') return t >= -1e-4;
-  return t >= -1e-4 && t <= 1 + 1e-4;
+  const eps = Math.max(1e-4, Math.min(0.02, 0.35 / Math.max(1, segLength)));
+  if (kind === 'ray') return t >= -eps;
+  return t >= -eps && t <= 1 + eps;
 }
 
 /**
@@ -135,8 +140,10 @@ export function intersectLineLine(l1: GeoLineSpec, l2: GeoLineSpec): GeoPoint | 
   const ry = y2 - y1;
   const t = (rx * dy2 - ry * dx2) / denom;
   const u = (rx * dy1 - ry * dx1) / denom;
+  const len1 = Math.hypot(dx1, dy1);
+  const len2 = Math.hypot(dx2, dy2);
 
-  if (!isParamInLineRange(t, l1.kind) || !isParamInLineRange(u, l2.kind)) {
+  if (!isParamInLineRange(t, l1.kind, len1) || !isParamInLineRange(u, l2.kind, len2)) {
     return null;
   }
   return {
@@ -151,6 +158,7 @@ export function intersectLineLine(l1: GeoLineSpec, l2: GeoLineSpec): GeoPoint | 
 export function intersectLineCircle(line: GeoLineSpec, circle: GeoCircleSpec): GeoPoint[] {
   const dx = line.p2.x - line.p1.x;
   const dy = line.p2.y - line.p1.y;
+  const lineLen = Math.hypot(dx, dy);
   const fx = line.p1.x - circle.cx;
   const fy = line.p1.y - circle.cy;
 
@@ -175,7 +183,7 @@ export function intersectLineCircle(line: GeoLineSpec, circle: GeoCircleSpec): G
 
   if (Math.abs(disc) <= 1e-3) {
     const t = -b / (2 * a);
-    if (isParamInLineRange(t, line.kind)) {
+    if (isParamInLineRange(t, line.kind, lineLen)) {
       pushIfOnArc({ x: round2(line.p1.x + t * dx), y: round2(line.p1.y + t * dy) });
     }
     return results;
@@ -183,7 +191,7 @@ export function intersectLineCircle(line: GeoLineSpec, circle: GeoCircleSpec): G
 
   const sqrtD = Math.sqrt(Math.max(0, disc));
   for (const t of [(-b - sqrtD) / (2 * a), (-b + sqrtD) / (2 * a)]) {
-    if (isParamInLineRange(t, line.kind)) {
+    if (isParamInLineRange(t, line.kind, lineLen)) {
       pushIfOnArc({ x: round2(line.p1.x + t * dx), y: round2(line.p1.y + t * dy) });
     }
   }
@@ -871,15 +879,26 @@ function buildSingleStrokeTrimResult(
     const clickProj = projectPointOnLine(clickPt, segLine);
     const ts: number[] = [0, 1];
 
+    const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const edgeEps = Math.max(1e-3, Math.min(0.05, 0.5 / Math.max(1, segLen)));
+
     const addInter = (pt: GeoPoint) => {
       const proj = projectPointOnLine(pt, segLine);
-      if (proj.t > 1e-3 && proj.t < 1 - 1e-3) {
+      if (proj.t > edgeEps && proj.t < 1 - edgeEps) {
         ts.push(proj.t);
       }
     };
     for (const ol of otherScene.lines) {
       const pt = intersectLineLine(segLine, ol);
       if (pt) addInter(pt);
+      if (ol.kind === 'segment' || ol.kind === 'ray') {
+        const p1Proj = projectPointOnLine(ol.p1, segLine);
+        if (p1Proj.dist <= 0.45) addInter(p1Proj.point);
+        if (ol.kind === 'segment') {
+          const p2Proj = projectPointOnLine(ol.p2, segLine);
+          if (p2Proj.dist <= 0.45) addInter(p2Proj.point);
+        }
+      }
     }
     for (const oc of otherScene.circles) {
       for (const pt of intersectLineCircle(segLine, oc)) {

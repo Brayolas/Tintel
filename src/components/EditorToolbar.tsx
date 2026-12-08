@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
   Check,
   ChevronDown,
@@ -11,6 +13,7 @@ import {
   FileSpreadsheet,
   FolderInput,
   Grid,
+  GripVertical,
   ImagePlus,
   Layers,
   Maximize2,
@@ -20,6 +23,7 @@ import {
   Pencil,
   Redo2,
   Rows3,
+  SlidersHorizontal,
   Square,
   Sticker,
   Trash2,
@@ -166,6 +170,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   const [newGroupNameInput, setNewGroupNameInput] = useState('');
   const [editingElementId, setEditingElementId] = useState<string | null>(null);
   const [editingElementName, setEditingElementName] = useState('');
+  const [isEditingElements, setIsEditingElements] = useState(false);
+  const [draggedElementId, setDraggedElementId] = useState<string | null>(null);
+  const [dragOverElementId, setDragOverElementId] = useState<string | null>(null);
+  const elementDragRef = useRef<{
+    elementId: string;
+    groupKey: string;
+    items: ReusableElement[];
+  } | null>(null);
+  const dragOverElementIdRef = useRef<string | null>(null);
+  const elementDragCleanupRef = useRef<(() => void) | null>(null);
   const [showCustomPaperPicker, setShowCustomPaperPicker] = useState(false);
   const [customPaperColor, setCustomPaperColor] = useState<string>(() => {
     try {
@@ -332,6 +346,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               setExpandedElementGroups((prev) => ({ ...prev, [grp.key]: true }));
             }
             setShowElementsPopover(true);
+            setIsEditingElements(true);
             setShowViewPopover(false);
             setShowPaperPopover(false);
             setShowExportPopover(false);
@@ -344,6 +359,27 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
     handleElementsUpdated();
     window.addEventListener('tintel:elements-updated', handleElementsUpdated);
     return () => window.removeEventListener('tintel:elements-updated', handleElementsUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!showElementsPopover) {
+      elementDragCleanupRef.current?.();
+      elementDragCleanupRef.current = null;
+      elementDragRef.current = null;
+      dragOverElementIdRef.current = null;
+      setIsEditingElements(false);
+      setEditingElementId(null);
+      setMovingElementId(null);
+      setDraggedElementId(null);
+      setDragOverElementId(null);
+    }
+  }, [showElementsPopover]);
+
+  useEffect(() => {
+    return () => {
+      elementDragCleanupRef.current?.();
+      elementDragCleanupRef.current = null;
+    };
   }, []);
 
   // Cerrar todos los popovers de la barra superior cuando una capsula flotante abre su propio menu
@@ -641,12 +677,53 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
 
               {showElementsPopover && (
                 <div
-                  className={`absolute right-0 top-[calc(100%+8px)] w-72 p-3 rounded-2xl ${theme.modalBg} border ${theme.modalBorder} shadow-2xl z-50 space-y-2 text-xs bn-popover-in`}
+                  className={`absolute right-0 top-[calc(100%+8px)] ${
+                    isEditingElements ? 'w-80' : 'w-72'
+                  } max-w-[calc(100vw-24px)] p-3 rounded-2xl ${theme.modalBg} border ${theme.modalBorder} shadow-2xl z-50 space-y-2 text-xs bn-popover-in`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
                       Elementos ({savedElements.length})
                     </span>
+                    {savedElements.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingElements((prev) => {
+                            const next = !prev;
+                            if (!next) {
+                              setEditingElementId(null);
+                              setMovingElementId(null);
+                              setDraggedElementId(null);
+                              setDragOverElementId(null);
+                            }
+                            return next;
+                          });
+                        }}
+                        className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition cursor-pointer ${
+                          isEditingElements
+                            ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
+                            : 'bg-[var(--gf-surface-elevated)] hover:bg-[var(--gf-surface-hover)] text-[var(--gf-text-secondary)] hover:text-[var(--gf-text)] border border-[var(--gf-border)]'
+                        }`}
+                        title={
+                          isEditingElements
+                            ? 'Finalizar organizacion'
+                            : 'Organizar, reordenar o editar elementos'
+                        }
+                      >
+                        {isEditingElements ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Listo</span>
+                          </>
+                        ) : (
+                          <>
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span>Organizar</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                   {savedElements.length === 0 ? (
                     <p className="text-[11px] opacity-60 leading-snug py-2">
@@ -672,6 +749,130 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                         }
                         bucket.items.push(el);
                       }
+
+                      for (const bucket of buckets.values()) {
+                        bucket.items.sort((a, b) => {
+                          const oa =
+                            typeof a.sortOrder === 'number'
+                              ? a.sortOrder
+                              : Number.MAX_SAFE_INTEGER;
+                          const ob =
+                            typeof b.sortOrder === 'number'
+                              ? b.sortOrder
+                              : Number.MAX_SAFE_INTEGER;
+                          if (oa !== ob) return oa - ob;
+                          return (b.createdAt || 0) - (a.createdAt || 0);
+                        });
+                      }
+
+                      const reorderElementsInGroup = async (
+                        items: ReusableElement[],
+                        fromIndex: number,
+                        toIndex: number
+                      ) => {
+                        if (
+                          fromIndex === toIndex ||
+                          fromIndex < 0 ||
+                          toIndex < 0 ||
+                          fromIndex >= items.length ||
+                          toIndex >= items.length
+                        ) {
+                          return;
+                        }
+                        const reordered = [...items];
+                        const [moved] = reordered.splice(fromIndex, 1);
+                        reordered.splice(toIndex, 0, moved);
+                        const now = Date.now();
+                        await db.transaction('rw', db.elements, async () => {
+                          for (let i = 0; i < reordered.length; i++) {
+                            await db.elements.update(reordered[i].id, {
+                              sortOrder: i,
+                              updatedAt: now,
+                            });
+                          }
+                        });
+                        window.dispatchEvent(new CustomEvent('tintel:elements-updated'));
+                      };
+
+                      const startElementPointerDrag = (
+                        e: React.PointerEvent,
+                        el: ReusableElement,
+                        groupKey: string,
+                        items: ReusableElement[]
+                      ) => {
+                        if (e.button !== 0 && e.pointerType === 'mouse') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        elementDragCleanupRef.current?.();
+
+                        elementDragRef.current = { elementId: el.id, groupKey, items };
+                        dragOverElementIdRef.current = el.id;
+                        setDraggedElementId(el.id);
+                        setDragOverElementId(el.id);
+
+                        const handleMove = (ev: PointerEvent) => {
+                          const drag = elementDragRef.current;
+                          if (!drag || !elementsMenuRef.current) return;
+                          const rows = Array.from(
+                            elementsMenuRef.current.querySelectorAll<HTMLElement>('[data-element-row-id]')
+                          ).filter(
+                            (node) => node.getAttribute('data-element-group-key') === drag.groupKey
+                          );
+                          if (rows.length === 0) return;
+
+                          let bestId: string | null = null;
+                          let bestDist = Infinity;
+                          for (const row of rows) {
+                            const rect = row.getBoundingClientRect();
+                            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+                              bestId = row.getAttribute('data-element-row-id');
+                              break;
+                            }
+                            const midY = (rect.top + rect.bottom) / 2;
+                            const dist = Math.abs(ev.clientY - midY);
+                            if (dist < bestDist) {
+                              bestDist = dist;
+                              bestId = row.getAttribute('data-element-row-id');
+                            }
+                          }
+                          if (bestId && bestId !== dragOverElementIdRef.current) {
+                            dragOverElementIdRef.current = bestId;
+                            setDragOverElementId(bestId);
+                          }
+                        };
+
+                        const finishDrag = () => {
+                          window.removeEventListener('pointermove', handleMove);
+                          window.removeEventListener('pointerup', finishDrag);
+                          window.removeEventListener('pointercancel', finishDrag);
+                          elementDragCleanupRef.current = null;
+
+                          const drag = elementDragRef.current;
+                          const targetId = dragOverElementIdRef.current;
+                          elementDragRef.current = null;
+                          dragOverElementIdRef.current = null;
+                          setDraggedElementId(null);
+                          setDragOverElementId(null);
+
+                          if (drag && targetId && targetId !== drag.elementId) {
+                            const fromIdx = drag.items.findIndex((item) => item.id === drag.elementId);
+                            const toIdx = drag.items.findIndex((item) => item.id === targetId);
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+                              void reorderElementsInGroup(drag.items, fromIdx, toIdx);
+                            }
+                          }
+                        };
+
+                        elementDragCleanupRef.current = () => {
+                          window.removeEventListener('pointermove', handleMove);
+                          window.removeEventListener('pointerup', finishDrag);
+                          window.removeEventListener('pointercancel', finishDrag);
+                        };
+
+                        window.addEventListener('pointermove', handleMove);
+                        window.addEventListener('pointerup', finishDrag);
+                        window.addEventListener('pointercancel', finishDrag);
+                      };
 
                       const sortedGroups = Array.from(buckets.values()).sort((a, b) => {
                         if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
@@ -743,9 +944,14 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
 
                                 {isExpanded && (
                                   <div className="px-1.5 pb-1.5 space-y-1">
-                                    {grp.items.map((el) => {
+                                    {grp.items.map((el, elIndex) => {
                                       const isRenaming = editingElementId === el.id;
                                       const isMoving = movingElementId === el.id;
+                                      const isDragging = draggedElementId === el.id;
+                                      const isDragTarget =
+                                        dragOverElementId === el.id &&
+                                        draggedElementId !== null &&
+                                        draggedElementId !== el.id;
                                       const commitElementRename = async () => {
                                         const trimmed = editingElementName.trim();
                                         if (trimmed && trimmed !== el.name) {
@@ -776,7 +982,18 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                                       };
 
                                       return (
-                                        <div key={el.id} className="space-y-1">
+                                        <div
+                                          key={el.id}
+                                          data-element-row-id={el.id}
+                                          data-element-group-key={grp.key}
+                                          className={`space-y-1 rounded-lg transition ${
+                                            isDragging ? 'opacity-45' : ''
+                                          } ${
+                                            isDragTarget
+                                              ? 'ring-1 ring-[var(--gf-accent)] bg-[var(--gf-accent-soft)]'
+                                              : ''
+                                          }`}
+                                        >
                                           <div className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg hover:bg-[var(--gf-surface-hover)] transition">
                                             {isRenaming ? (
                                               <div className="flex items-center gap-1 flex-1 min-w-0">
@@ -819,64 +1036,115 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                                               </div>
                                             ) : (
                                               <>
+                                                {isEditingElements && (
+                                                  <button
+                                                    type="button"
+                                                    onPointerDown={(e) =>
+                                                      startElementPointerDrag(
+                                                        e,
+                                                        el,
+                                                        grp.key,
+                                                        grp.items
+                                                      )
+                                                    }
+                                                    className="p-1 -ml-0.5 rounded opacity-50 hover:opacity-100 hover:bg-[var(--gf-surface-hover)] cursor-grab active:cursor-grabbing touch-none shrink-0"
+                                                    title="Arrastrar para reordenar"
+                                                  >
+                                                    <GripVertical className="w-3.5 h-3.5" />
+                                                  </button>
+                                                )}
                                                 <button
                                                   type="button"
                                                   onClick={() => {
                                                     onInsertElement(el);
                                                     setShowElementsPopover(false);
                                                   }}
-                                                  className="flex-1 text-left truncate font-medium cursor-pointer"
+                                                  className="flex-1 min-w-0 text-left truncate font-medium cursor-pointer"
                                                   title="Insertar en la posicion visible actual"
                                                 >
                                                   {el.name}
                                                 </button>
-                                                <div className="flex items-center gap-0.5 shrink-0">
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setMovingElementId((cur) =>
-                                                        cur === el.id ? null : el.id
-                                                      );
-                                                      setNewGroupNameInput('');
-                                                    }}
-                                                    className={`p-1 rounded-md cursor-pointer ${
-                                                      isMoving
-                                                        ? 'text-[var(--gf-accent)] opacity-100'
-                                                        : 'opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)]'
-                                                    }`}
-                                                    title="Mover a otro grupo"
-                                                  >
-                                                    <FolderInput className="w-3.5 h-3.5" />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setEditingElementId(el.id);
-                                                      setEditingElementName(el.name);
-                                                      setMovingElementId(null);
-                                                    }}
-                                                    className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)] cursor-pointer"
-                                                    title="Modificar nombre del elemento"
-                                                  >
-                                                    <Pencil className="w-3.5 h-3.5" />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={async (e) => {
-                                                      e.stopPropagation();
-                                                      await db.elements.delete(el.id);
-                                                      window.dispatchEvent(
-                                                        new CustomEvent('tintel:elements-updated')
-                                                      );
-                                                    }}
-                                                    className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer"
-                                                    title="Eliminar elemento"
-                                                  >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                  </button>
-                                                </div>
+                                                {isEditingElements && (
+                                                  <div className="flex items-center gap-0.5 shrink-0">
+                                                    <button
+                                                      type="button"
+                                                      disabled={elIndex === 0}
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        void reorderElementsInGroup(
+                                                          grp.items,
+                                                          elIndex,
+                                                          elIndex - 1
+                                                        );
+                                                      }}
+                                                      className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)] disabled:opacity-20 disabled:cursor-default cursor-pointer"
+                                                      title="Subir elemento"
+                                                    >
+                                                      <ArrowUp className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      disabled={elIndex === grp.items.length - 1}
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        void reorderElementsInGroup(
+                                                          grp.items,
+                                                          elIndex,
+                                                          elIndex + 1
+                                                        );
+                                                      }}
+                                                      className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)] disabled:opacity-20 disabled:cursor-default cursor-pointer"
+                                                      title="Bajar elemento"
+                                                    >
+                                                      <ArrowDown className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setMovingElementId((cur) =>
+                                                          cur === el.id ? null : el.id
+                                                        );
+                                                        setNewGroupNameInput('');
+                                                      }}
+                                                      className={`p-1 rounded-md cursor-pointer ${
+                                                        isMoving
+                                                          ? 'text-[var(--gf-accent)] opacity-100'
+                                                          : 'opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)]'
+                                                      }`}
+                                                      title="Mover a otro grupo"
+                                                    >
+                                                      <FolderInput className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setEditingElementId(el.id);
+                                                        setEditingElementName(el.name);
+                                                        setMovingElementId(null);
+                                                      }}
+                                                      className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-[var(--gf-accent)] cursor-pointer"
+                                                      title="Modificar nombre del elemento"
+                                                    >
+                                                      <Pencil className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={async (e) => {
+                                                        e.stopPropagation();
+                                                        await db.elements.delete(el.id);
+                                                        window.dispatchEvent(
+                                                          new CustomEvent('tintel:elements-updated')
+                                                        );
+                                                      }}
+                                                      className="p-1 rounded-md opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer"
+                                                      title="Eliminar elemento"
+                                                    >
+                                                      <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                )}
                                               </>
                                             )}
                                           </div>

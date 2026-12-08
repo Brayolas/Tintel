@@ -51,7 +51,7 @@ function parseHexToUnitRgb(hex: string, fallback: [number, number, number] = [0,
   return rgb(r, g, b);
 }
 
-class SvgPathRecorder implements Path2DTarget {
+export class SvgPathRecorder implements Path2DTarget {
   private parts: string[] = [];
   private readonly mapX: (x: number) => number;
   private readonly mapY: (y: number) => number;
@@ -87,7 +87,7 @@ class SvgPathRecorder implements Path2DTarget {
     const sr = Math.abs(this.mapX(x + r) - cx);
     if (sr <= 0.05) return;
     this.parts.push(
-      `M ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 1 0 ${(cx + sr).toFixed(2)} ${cy.toFixed(2)} A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 1 0 ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} Z`
+      `M ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 1 1 ${(cx + sr).toFixed(2)} ${cy.toFixed(2)} A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 1 1 ${(cx - sr).toFixed(2)} ${cy.toFixed(2)} Z`
     );
   }
 

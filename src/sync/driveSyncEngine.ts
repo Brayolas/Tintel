@@ -239,6 +239,9 @@ function elementFingerprint(el: ReusableElement): string {
   return [
     el.id,
     el.name,
+    el.groupName || '',
+    el.notebookId || '',
+    el.sortOrder ?? '',
     Math.round(el.width),
     Math.round(el.height),
     el.updatedAt || el.createdAt || 0,

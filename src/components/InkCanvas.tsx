@@ -783,6 +783,11 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({
             viewModeRef.current !== 'continuous' &&
             (stylusOnlyModeRef.current || !activeToolIdRef.current),
         };
+        if (gestureSession.isSinglePan) {
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch {}
+        }
       } else {
         gestureSession.maxTouches = Math.max(gestureSession.maxTouches, activeTouches.size);
         if (activeTouches.size >= 2) {
@@ -867,6 +872,11 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({
 
     const onTouchPointerEnd = (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return;
+      try {
+        if (el.hasPointerCapture(e.pointerId)) {
+          el.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
       activeTouches.delete(e.pointerId);
 
       if (activeTouches.size === 0 && gestureSession) {
@@ -884,13 +894,21 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({
       }
     };
 
+    const preventNativeTouchInterference = (e: TouchEvent) => {
+      if (viewModeRef.current !== 'continuous' || e.touches.length >= 2) {
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+
     el.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
+    el.addEventListener('touchmove', preventNativeTouchInterference, { passive: false });
     window.addEventListener('pointermove', onTouchPointerMove, { capture: true, passive: true });
     window.addEventListener('pointerup', onTouchPointerEnd, { capture: true, passive: true });
     window.addEventListener('pointercancel', onTouchPointerEnd, { capture: true, passive: true });
 
     return () => {
       el.removeEventListener('pointerdown', onTouchPointerDown, { capture: true });
+      el.removeEventListener('touchmove', preventNativeTouchInterference);
       window.removeEventListener('pointermove', onTouchPointerMove, { capture: true });
       window.removeEventListener('pointerup', onTouchPointerEnd, { capture: true });
       window.removeEventListener('pointercancel', onTouchPointerEnd, { capture: true });
@@ -967,9 +985,9 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({
             onSelectPageIndex(bestIdx, true);
           }
         }}
-        className={`relative flex-1 h-full overflow-y-auto overflow-x-auto select-none transition-colors duration-200 ${
-          theme.workspaceBg
-        } ${isMiddlePanning ? 'cursor-grabbing' : isSpaceHeld ? 'cursor-grab' : ''}`}
+        className={`relative flex-1 h-full overflow-y-auto overflow-x-auto select-none overscroll-none transition-colors duration-200 ${
+          !activeToolId || stylusOnlyMode ? 'touch-pan-x touch-pan-y' : 'touch-none'
+        } ${theme.workspaceBg} ${isMiddlePanning ? 'cursor-grabbing' : isSpaceHeld ? 'cursor-grab' : ''}`}
         style={viewportBgStyle}
       >
         <div
@@ -1025,7 +1043,7 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({
     <div
       ref={containerRef}
       data-ink-viewport="true"
-      className={`relative flex-1 h-full overflow-hidden flex items-center justify-center select-none transition-colors duration-200 ${
+      className={`relative flex-1 h-full overflow-hidden flex items-center justify-center select-none touch-none overscroll-none transition-colors duration-200 ${
         theme.workspaceBg
       } ${isMiddlePanning ? 'cursor-grabbing' : isSpaceHeld ? 'cursor-grab' : ''}`}
       style={viewportBgStyle}

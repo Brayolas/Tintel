@@ -39,6 +39,57 @@ export const TEXT_COLOR_SWATCHES = [
 const STORAGE_KEY = 'tintel_text_tool_style_v1';
 const EVENT_NAME = 'tintel:text-tool-updated';
 
+export const TEXT_ACTIVE_BOX_EVENT = 'tintel:text-active-box';
+export const TEXT_APPLY_FORMAT_EVENT = 'tintel:text-apply-format';
+export const TEXT_TOGGLE_BULLETS_EVENT = 'tintel:text-toggle-bullets';
+
+export interface ActiveTextBoxSnapshot {
+  id: string;
+  style: TextToolDefaultStyle;
+}
+
+export interface TextApplyFormatDetail {
+  patch: Partial<TextToolDefaultStyle>;
+  actionLabel?: string;
+  skipHistory?: boolean;
+}
+
+let currentActiveTextBox: ActiveTextBoxSnapshot | null = null;
+
+export function getActiveTextBoxSnapshot(): ActiveTextBoxSnapshot | null {
+  return currentActiveTextBox;
+}
+
+export function notifyActiveTextBox(snapshot: ActiveTextBoxSnapshot | null): void {
+  currentActiveTextBox = snapshot;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TEXT_ACTIVE_BOX_EVENT, { detail: snapshot }));
+  }
+}
+
+export function subscribeActiveTextBox(
+  listener: (snapshot: ActiveTextBoxSnapshot | null) => void
+): () => void {
+  const handler = (e: Event) => {
+    const ce = e as CustomEvent<ActiveTextBoxSnapshot | null>;
+    listener(ce.detail ?? null);
+  };
+  window.addEventListener(TEXT_ACTIVE_BOX_EVENT, handler);
+  return () => window.removeEventListener(TEXT_ACTIVE_BOX_EVENT, handler);
+}
+
+export function dispatchTextApplyFormat(detail: TextApplyFormatDetail): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TEXT_APPLY_FORMAT_EVENT, { detail }));
+  }
+}
+
+export function dispatchTextToggleBullets(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TEXT_TOGGLE_BULLETS_EVENT));
+  }
+}
+
 export function loadTextToolStyle(): TextToolDefaultStyle {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

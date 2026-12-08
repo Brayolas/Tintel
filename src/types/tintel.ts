@@ -216,6 +216,7 @@ export interface ReusableElement {
   name: string;
   notebookId?: string;
   groupName?: string;
+  sortOrder?: number;
   width: number;
   height: number;
   strokes: InkStroke[];

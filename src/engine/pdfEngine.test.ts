@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { computeCenteredPdfImagePlacement } from './pdfExport';
-import { buildNativeVectorPdfBytes } from './nativePdfLibExport';
+import { buildNativeVectorPdfBytes, SvgPathRecorder } from './nativePdfLibExport';
+import { buildFountainPenPath } from '../tools/writing/writingEngine';
 
 /**
  * Replica exactamente la secuencia de matrices CTM emitida por jsPDF 4.x en `addImage`:
@@ -362,5 +363,65 @@ describe('buildNativeVectorPdfBytes (Punto 9)', () => {
     const parsed = await PDFDocument.load(outBytes);
     expect(parsed.getPageCount()).toBe(1);
     expect(parsed.getPage(0).getSize()).toEqual({ width: 600, height: 800 });
+  });
+
+  it('emite arcos SVG en sentido horario (sweep-flag 1) para articulaciones de pluma estilografica sin huecos nonzero', async () => {
+    const recorder = new SvgPathRecorder(
+      (x) => x,
+      (y) => y
+    );
+    buildFountainPenPath(
+      [
+        { x: 40, y: 80, pressure: 0.5, v: 0.4 },
+        { x: 65, y: 120, pressure: 0.5, v: 0.45 },
+        { x: 95, y: 85, pressure: 0.5, v: 0.5 },
+        { x: 130, y: 130, pressure: 0.5, v: 0.35 },
+      ],
+      4,
+      50,
+      50,
+      0,
+      { targetPath: recorder }
+    );
+    const svg = recorder.toSvgString();
+    expect(svg).toContain('0 1 1');
+    expect(svg).not.toContain('0 1 0');
+
+    const outBytes = await buildNativeVectorPdfBytes(
+      [
+        {
+          id: 'p_fountain_winding',
+          notebookId: 'nb_winding',
+          index: 0,
+          template: 'blank',
+          paperColor: 'white',
+          updatedAt: 5000,
+          strokes: [
+            {
+              id: 's_fp_curve',
+              tool: 'pen',
+              penVariant: 'fountain',
+              lineStyle: 'solid',
+              color: '#000000',
+              size: 4,
+              opacity: 1,
+              points: [
+                { x: 40, y: 80, pressure: 0.5, v: 0.4 },
+                { x: 65, y: 120, pressure: 0.5, v: 0.45 },
+                { x: 95, y: 85, pressure: 0.5, v: 0.5 },
+                { x: 130, y: 130, pressure: 0.5, v: 0.35 },
+              ],
+              bbox: { minX: 36, minY: 76, maxX: 134, maxY: 134 },
+              createdAt: 5000,
+            },
+          ],
+        },
+      ],
+      820,
+      1120,
+      null
+    );
+    const parsed = await PDFDocument.load(outBytes);
+    expect(parsed.getPageCount()).toBe(1);
   });
 });

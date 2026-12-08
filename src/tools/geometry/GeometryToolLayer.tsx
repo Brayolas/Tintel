@@ -98,6 +98,9 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
   const geoDragOriginRef = useRef<GeoPoint | null>(null);
   const snapResultRef = useRef<SnapResult | null>(null);
   const trimPreviewRef = useRef<TrimPreviewResult | null>(null);
+  const trimDragStrokesRef = useRef<InkStroke[] | null>(null);
+  const trimDragHasCommittedRef = useRef(false);
+  const lastTrimCursorRef = useRef<GeoPoint | null>(null);
 
   const shapeEditDragRef = useRef<{
     strokeId: string;
@@ -106,6 +109,7 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     startX: number;
     startY: number;
     initialShapePoints: { x: number; y: number }[];
+    hasMoved: boolean;
   } | null>(null);
 
   const lastAppliedShapeStyleRef = useRef<{
@@ -228,6 +232,9 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     geoDragOriginRef.current = null;
     snapResultRef.current = null;
     trimPreviewRef.current = null;
+    trimDragStrokesRef.current = null;
+    trimDragHasCommittedRef.current = false;
+    lastTrimCursorRef.current = null;
     isDrawingRef.current = false;
     activePointerIdRef.current = null;
     shapeEditDragRef.current = null;
@@ -949,14 +956,8 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
             startX: pt.x,
             startY: pt.y,
             initialShapePoints: (sel.shapePoints || []).map((p) => ({ ...p })),
+            hasMoved: false,
           };
-          setLiveShapeStroke(sel);
-          setTransientHiddenElements({
-            pageId: pageRef.current.id,
-            strokeIds: new Set([sel.id]),
-            imageIds: new Set(),
-            textIds: new Set(),
-          });
           renderGeometryOverlay(pt, null, sel);
           return;
         }
@@ -971,22 +972,6 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
       }
       if (hitStroke) {
         setSelectedShapeId(hitStroke.id);
-        activePointerIdRef.current = e.pointerId;
-        if (!tryCapturePointer(e.pointerId)) installWindowPointerFallback(e.pointerId);
-        shapeEditDragRef.current = {
-          strokeId: hitStroke.id,
-          mode: 'move',
-          startX: pt.x,
-          startY: pt.y,
-          initialShapePoints: (hitStroke.shapePoints || []).map((p) => ({ ...p })),
-        };
-        setLiveShapeStroke(hitStroke);
-        setTransientHiddenElements({
-          pageId: pageRef.current.id,
-          strokeIds: new Set([hitStroke.id]),
-          imageIds: new Set(),
-          textIds: new Set(),
-        });
         renderGeometryOverlay(pt, null, hitStroke);
       } else {
         setSelectedShapeId(null);
@@ -1002,9 +987,43 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     if (!tryCapturePointer(e.pointerId)) installWindowPointerFallback(e.pointerId);
     isDrawingRef.current = true;
     const strokes = pageRef.current.strokes || [];
-    const snappedPt = toolState.mode === 'trim' ? pt : applyGeoSnap(pt, strokes);
+    if (toolState.mode === 'trim') {
+      trimDragStrokesRef.current = [...strokes];
+      trimDragHasCommittedRef.current = false;
+      lastTrimCursorRef.current = pt;
+      applyTrimAtPointDuringDrag(pt, 15);
+      trimPreviewRef.current = null;
+      getPreparedActiveCtx();
+      return;
+    }
+    const snappedPt = applyGeoSnap(pt, strokes);
     geoDragOriginRef.current = { x: snappedPt.x, y: snappedPt.y };
     renderGeometryOverlay(snappedPt, snappedPt);
+  };
+
+  const applyTrimAtPointDuringDrag = (pt: GeoPoint, tolPx: number): boolean => {
+    const currentStrokes = trimDragStrokesRef.current ?? (pageRef.current.strokes || []);
+    const preview = computeTrimPreview(
+      pt,
+      currentStrokes,
+      tolPx / Math.max(0.4, zoom),
+      pageW,
+      pageH
+    );
+    if (!preview) return false;
+    const nextStrokes = currentStrokes.flatMap((s) =>
+      s.id === preview.targetStrokeId ? preview.replacements : [s]
+    );
+    trimDragStrokesRef.current = nextStrokes;
+    const skipHistory = trimDragHasCommittedRef.current;
+    trimDragHasCommittedRef.current = true;
+    onCommitPageUpdateRef.current(
+      { strokes: nextStrokes },
+      'Recortar trazo geometrico',
+      skipHistory,
+      pageRef.current.id
+    );
+    return true;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1026,6 +1045,21 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
       const dy = pt.y - drag.startY;
       const baseStroke = (pageRef.current.strokes || []).find((s) => s.id === drag.strokeId);
       if (!baseStroke || !baseStroke.shapeKind) return;
+
+      if (drag.mode === 'move' && !drag.hasMoved) {
+        const moveDist = Math.hypot(dx, dy);
+        if (moveDist < 4 / Math.max(0.4, zoom)) {
+          return;
+        }
+        drag.hasMoved = true;
+        setLiveShapeStroke(baseStroke);
+        setTransientHiddenElements({
+          pageId: pageRef.current.id,
+          strokeIds: new Set([baseStroke.id]),
+          imageIds: new Set(),
+          textIds: new Set(),
+        });
+      }
 
       let nextShapePoints = drag.initialShapePoints.map((p) => ({ ...p }));
       if (drag.mode === 'move') {
@@ -1148,15 +1182,21 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     }
 
     if (toolState.mode === 'trim') {
-      const tol = 16 / Math.max(0.4, zoom);
-      trimPreviewRef.current = computeTrimPreview(
-        pt,
-        pageRef.current.strokes || [],
-        tol,
-        pageW,
-        pageH
-      );
-      renderGeometryOverlay(pt, null);
+      const prevPt = lastTrimCursorRef.current || pt;
+      const dist = Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y);
+      const stepPx = Math.max(4, 8 / Math.max(0.4, zoom));
+      const steps = Math.min(16, Math.max(1, Math.ceil(dist / stepPx)));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const samplePt: GeoPoint = {
+          x: prevPt.x + (pt.x - prevPt.x) * t,
+          y: prevPt.y + (pt.y - prevPt.y) * t,
+        };
+        applyTrimAtPointDuringDrag(samplePt, 12);
+      }
+      lastTrimCursorRef.current = pt;
+      trimPreviewRef.current = null;
+      getPreparedActiveCtx();
       return;
     }
 
@@ -1178,10 +1218,12 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     }
 
     if (shapeEditDragRef.current) {
+      const drag = shapeEditDragRef.current;
+      const didMove = drag.hasMoved || drag.mode === 'handle';
       shapeEditDragRef.current = null;
       setTransientHiddenElements(null);
       getPreparedActiveCtx();
-      if (liveShapeStroke) {
+      if (didMove && liveShapeStroke) {
         const nextStrokes = (pageRef.current.strokes || []).map((s) =>
           s.id === liveShapeStroke.id ? liveShapeStroke : s
         );
@@ -1192,6 +1234,8 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
           false,
           pageRef.current.id
         );
+      } else {
+        setLiveShapeStroke(null);
       }
       return;
     }
@@ -1213,21 +1257,14 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
     }
 
     if (mode === 'trim') {
-      const tol = 16 / Math.max(0.4, zoom);
-      const preview = computeTrimPreview(releasePt, strokes, tol, pageW, pageH);
+      if (!trimDragHasCommittedRef.current) {
+        applyTrimAtPointDuringDrag(releasePt, 15);
+      }
+      trimDragStrokesRef.current = null;
+      trimDragHasCommittedRef.current = false;
+      lastTrimCursorRef.current = null;
       trimPreviewRef.current = null;
       getPreparedActiveCtx();
-      if (preview) {
-        const nextStrokes = strokes.flatMap((s) =>
-          s.id === preview.targetStrokeId ? preview.replacements : [s]
-        );
-        onCommitPageUpdateRef.current(
-          { strokes: nextStrokes },
-          'Recortar trazo geometrico',
-          false,
-          pageRef.current.id
-        );
-      }
       return;
     }
 
@@ -1811,6 +1848,7 @@ export const GeometryToolLayer: React.FC<IndependentToolLayerProps> = ({
                   initialShapePoints: (activeShapeStroke.shapePoints || []).map((p) => ({
                     ...p,
                   })),
+                  hasMoved: true,
                 };
                 setLiveShapeStroke(activeShapeStroke);
                 setTransientHiddenElements({

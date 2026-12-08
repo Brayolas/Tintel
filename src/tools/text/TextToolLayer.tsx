@@ -1,15 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  Check,
-  ChevronDown,
-  CopyPlus,
-  List,
-  Pencil,
-  Trash2,
-} from 'lucide-react';
+import { Check, CopyPlus, Pencil, Trash2 } from 'lucide-react';
 import type { NotebookPage, PageTextBox } from '../../types/tintel';
 import type { ActiveToolId } from '../types';
 import { resolvePageDimensions } from '../../utils/pageSizes';
@@ -20,11 +10,13 @@ import {
 } from '../../utils/transientLayerBridge';
 import { setSelectionClipboard } from '../selection/selectionTypes';
 import {
-  AVAILABLE_TEXT_FONTS,
   loadTextToolStyle,
+  notifyActiveTextBox,
   saveTextToolStyle,
   subscribeTextToolStyle,
-  TEXT_COLOR_SWATCHES,
+  TEXT_APPLY_FORMAT_EVENT,
+  TEXT_TOGGLE_BULLETS_EVENT,
+  type TextApplyFormatDetail,
   type TextToolDefaultStyle,
 } from './textTypes';
 
@@ -41,7 +33,6 @@ export interface TextToolLayerProps {
 }
 
 type DragMode = 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'w' | 'e';
-type OpenFormatSubMenu = 'font' | 'size' | 'bi' | 'color' | null;
 
 export const TextToolLayer: React.FC<TextToolLayerProps> = ({
   page,
@@ -57,14 +48,12 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
   );
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
-  const [openSubMenu, setOpenSubMenu] = useState<OpenFormatSubMenu>(null);
   const [keyboardInsetPx, setKeyboardInsetPx] = useState(0);
   const [hiddenVersion, setHiddenVersion] = useState(0);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const textUndoCapturedForIdRef = useRef<string | null>(null);
-  const fontSizeUndoCapturedRef = useRef(false);
   const dragRafRef = useRef<number | null>(null);
   const tapEditCandidateRef = useRef<{
     id: string;
@@ -177,7 +166,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     tapEditCandidateRef.current = null;
     setEditingTextId(null);
     setSelectedTextId(null);
-    setOpenSubMenu(null);
     return () => {
       cancelPendingTextDragRaf();
       const outgoingEditId = editingTextIdRef.current;
@@ -202,7 +190,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     if (!canInteractWithObjects) {
       finishEditingIfNeeded();
       setSelectedTextId(null);
-      setOpenSubMenu(null);
     }
   }, [canInteractWithObjects]);
 
@@ -217,7 +204,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
         finishEditingIfNeeded(false);
       }
       setSelectedTextId(null);
-      setOpenSubMenu(null);
     };
     window.addEventListener('pointerdown', handleOutsidePointerDown);
     return () => window.removeEventListener('pointerdown', handleOutsidePointerDown);
@@ -266,18 +252,15 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
         if (isCut) {
           const nextBoxes = textBoxes.filter((tb) => tb.id !== selectedTextId);
           setSelectedTextId(null);
-          setOpenSubMenu(null);
           onCommitPageUpdate({ textBoxes: nextBoxes }, 'Cortar cuadro de texto', false, page.id);
         }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         const nextBoxes = textBoxes.filter((tb) => tb.id !== selectedTextId);
         setSelectedTextId(null);
-        setOpenSubMenu(null);
         onCommitPageUpdate({ textBoxes: nextBoxes }, 'Eliminar cuadro de texto', false, page.id);
       } else if (e.key === 'Escape') {
         setSelectedTextId(null);
-        setOpenSubMenu(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -301,7 +284,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     const target = currentBoxes.find((t) => t.id === editingTextId);
     const finishedId = editingTextId;
     setEditingTextId(null);
-    setOpenSubMenu(null);
 
     if (!target) return;
     if (!target.text || target.text.trim().length === 0) {
@@ -363,7 +345,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     // Si había un cuadro seleccionado como objeto y hace clic en el fondo vacío, deseleccionarlo
     if (selectedTextId) {
       setSelectedTextId(null);
-      setOpenSubMenu(null);
       return;
     }
 
@@ -397,7 +378,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     onCommitPageUpdate({ textBoxes: nextBoxes }, 'Crear cuadro de texto', false, page.id);
     setEditingTextId(newBox.id);
     setSelectedTextId(null);
-    setOpenSubMenu(null);
   };
 
   // Iniciar arrastre o redimensionado de un cuadro de texto (como objeto/imagen)
@@ -411,7 +391,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     containerRef.current?.setPointerCapture(e.pointerId);
     const pt = getLocalCoords(e);
     setSelectedTextId(tb.id);
-    setOpenSubMenu(null);
     dragRef.current = {
       pageId: page.id,
       textId: tb.id,
@@ -548,7 +527,6 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     const nextBoxes = (page.textBoxes || []).filter((t) => t.id !== id);
     setSelectedTextId(null);
     setEditingTextId(null);
-    setOpenSubMenu(null);
     onCommitPageUpdate({ textBoxes: nextBoxes }, 'Eliminar cuadro de texto', false, page.id);
   };
 
@@ -568,18 +546,75 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
     updateTextBox(tb.id, { text: nextLines.join('\n') }, 'Lista con viñetas');
   };
 
-  // Ciclar alineación (Izquierda -> Centro -> Derecha)
-  const handleCycleAlignment = (tb: PageTextBox) => {
-    const order: ('left' | 'center' | 'right')[] = ['left', 'center', 'right'];
-    const curIdx = order.indexOf(tb.alignment || 'left');
-    const nextAlign = order[(curIdx + 1) % order.length];
-    updateTextBox(tb.id, { alignment: nextAlign }, 'Alineación de texto');
-  };
-
   const activeFormatBox =
     (editingTextId ? textBoxes.find((t) => t.id === editingTextId) : null) ||
     (selectedTextId ? textBoxes.find((t) => t.id === selectedTextId) : null) ||
     null;
+
+  const activeFormatBoxRef = useRef(activeFormatBox);
+  activeFormatBoxRef.current = activeFormatBox;
+  const updateTextBoxRef = useRef(updateTextBox);
+  updateTextBoxRef.current = updateTextBox;
+  const handleToggleBulletListRef = useRef(handleToggleBulletList);
+  handleToggleBulletListRef.current = handleToggleBulletList;
+
+  useEffect(() => {
+    if (!activeFormatBox) {
+      notifyActiveTextBox(null);
+      return;
+    }
+    notifyActiveTextBox({
+      id: activeFormatBox.id,
+      style: {
+        fontSize: activeFormatBox.fontSize,
+        fontFamily: activeFormatBox.fontFamily,
+        color: activeFormatBox.color,
+        bold: Boolean(activeFormatBox.bold),
+        italic: Boolean(activeFormatBox.italic),
+        underline: Boolean(activeFormatBox.underline),
+        alignment: activeFormatBox.alignment || 'left',
+      },
+    });
+  }, [
+    activeFormatBox?.id,
+    activeFormatBox?.fontSize,
+    activeFormatBox?.fontFamily,
+    activeFormatBox?.color,
+    activeFormatBox?.bold,
+    activeFormatBox?.italic,
+    activeFormatBox?.underline,
+    activeFormatBox?.alignment,
+  ]);
+
+  useEffect(() => {
+    return () => notifyActiveTextBox(null);
+  }, []);
+
+  useEffect(() => {
+    const handleApplyFormat = (e: Event) => {
+      const targetBox = activeFormatBoxRef.current;
+      if (!targetBox) return;
+      const detail = (e as CustomEvent<TextApplyFormatDetail>).detail;
+      if (!detail?.patch) return;
+      updateTextBoxRef.current(
+        targetBox.id,
+        detail.patch,
+        detail.actionLabel || 'Formato de texto',
+        Boolean(detail.skipHistory)
+      );
+    };
+    const handleToggleBullets = () => {
+      const targetBox = activeFormatBoxRef.current;
+      if (!targetBox) return;
+      handleToggleBulletListRef.current(targetBox);
+    };
+    window.addEventListener(TEXT_APPLY_FORMAT_EVENT, handleApplyFormat);
+    window.addEventListener(TEXT_TOGGLE_BULLETS_EVENT, handleToggleBullets);
+    return () => {
+      window.removeEventListener(TEXT_APPLY_FORMAT_EVENT, handleApplyFormat);
+      window.removeEventListener(TEXT_TOGGLE_BULLETS_EVENT, handleToggleBullets);
+    };
+  }, []);
 
   const transientHidden = getTransientHiddenElements();
   const hiddenTextSet =
@@ -791,317 +826,89 @@ export const TextToolLayer: React.FC<TextToolLayerProps> = ({
         );
       })}
 
-      {/* 4. Barra Contextual de Formato y Acciones (compensa visualViewport ante teclado virtual) */}
+      {/* 4. Barra Contextual de Acciones sobre el Cuadro de Texto (estilo cápsula de Selección) */}
       {activeFormatBox && (() => {
         const preferredTop =
           keyboardInsetPx > 80
-            ? Math.max(8, activeFormatBox.y * zoom - 56)
+            ? Math.max(8, activeFormatBox.y * zoom - 52)
             : (activeFormatBox.y + Math.max(76, activeFormatBox.height || 86)) * zoom + 12;
         const formatPos = clampFloatingBarToVisibleZone(
           (activeFormatBox.x + Math.max(88, activeFormatBox.width || 110) / 2) * zoom,
           preferredTop,
           zoom,
-          190,
-          44
+          editingTextId ? 185 : 260,
+          40
         );
         return (
-        <div
-          data-textbox-ui="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute -translate-x-1/2 flex flex-col items-center gap-1.5 z-40 pointer-events-auto select-none"
-          style={{
-            left: formatPos.left,
-            top: formatPos.top,
-          }}
-        >
-          {/* Sub-popover superior (Selector de Fuente, Slider de Tamaño o Opciones BI) */}
-          {openSubMenu === 'font' && (
-            <div className="bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] rounded-2xl p-2 shadow-2xl border border-[var(--gf-border-strong)] w-60 flex flex-col gap-1 bn-popover-in">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--gf-text-muted)] px-2 py-1">
-                Tipografía
-              </div>
-              {AVAILABLE_TEXT_FONTS.map((f) => (
-                <button
-                  key={f.value}
-                  type="button"
-                  onClick={() => {
-                    updateTextBox(activeFormatBox.id, { fontFamily: f.value }, 'Cambiar fuente');
-                    setOpenSubMenu(null);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-left text-xs transition cursor-pointer ${
-                    activeFormatBox.fontFamily === f.value
-                      ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)] font-semibold'
-                      : 'text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-                  }`}
-                  style={{ fontFamily: f.value }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {openSubMenu === 'size' && (
-            <div className="bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] rounded-2xl p-3 shadow-2xl border border-[var(--gf-border-strong)] w-64 flex flex-col gap-2.5 bn-popover-in">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--gf-text-muted)]">
-                <span>TAMAÑO DE TEXTO</span>
-                <span className="tabular-nums text-[var(--gf-accent)]">{activeFormatBox.fontSize} pt</span>
-              </div>
-              <input
-                type="range"
-                min={10}
-                max={72}
-                step={1}
-                value={activeFormatBox.fontSize}
-                onPointerDown={() => {
-                  fontSizeUndoCapturedRef.current = false;
-                }}
-                onPointerUp={() => {
-                  fontSizeUndoCapturedRef.current = false;
-                }}
-                onChange={(e) => {
-                  const shouldSkip = fontSizeUndoCapturedRef.current;
-                  fontSizeUndoCapturedRef.current = true;
-                  updateTextBox(
-                    activeFormatBox.id,
-                    { fontSize: Number(e.target.value) },
-                    'Tamaño de fuente',
-                    shouldSkip
-                  );
-                }}
-                className="w-full cursor-pointer"
-              />
-              <div className="flex items-center justify-between gap-1">
-                {[14, 18, 24, 32, 42, 56].map((sz) => (
+          <div
+            data-textbox-ui="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute -translate-x-1/2 z-40 pointer-events-auto select-none"
+            style={{
+              left: formatPos.left,
+              top: formatPos.top,
+            }}
+          >
+            <div className="flex items-center gap-1 bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] px-2 py-1 rounded-full shadow-2xl border border-[var(--gf-border-strong)] text-xs font-medium whitespace-nowrap">
+              {editingTextId ? (
+                <>
                   <button
-                    key={sz}
                     type="button"
-                    onClick={() =>
-                      updateTextBox(activeFormatBox.id, { fontSize: sz }, 'Tamaño de fuente')
-                    }
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                      activeFormatBox.fontSize === sz
-                        ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                        : 'bg-[var(--gf-surface-elevated)] text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)]'
-                    }`}
+                    onClick={() => finishEditingIfNeeded(true)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--gf-accent)] hover:bg-[var(--gf-accent-hover)] text-[var(--gf-accent-fg)] font-semibold transition cursor-pointer"
+                    title="Finalizar escritura para mover o redimensionar"
                   >
-                    {sz}
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Listo</span>
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {openSubMenu === 'bi' && (
-            <div className="bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] rounded-xl p-1.5 shadow-2xl border border-[var(--gf-border-strong)] flex items-center gap-1 bn-popover-in">
-              <button
-                type="button"
-                onClick={() =>
-                  updateTextBox(
-                    activeFormatBox.id,
-                    { bold: !activeFormatBox.bold },
-                    'Negrita'
-                  )
-                }
-                className={`w-8 h-8 rounded-lg font-bold text-sm transition cursor-pointer ${
-                  activeFormatBox.bold
-                    ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                    : 'text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-                }`}
-                title="Negrita"
-              >
-                B
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  updateTextBox(
-                    activeFormatBox.id,
-                    { italic: !activeFormatBox.italic },
-                    'Cursiva'
-                  )
-                }
-                className={`w-8 h-8 rounded-lg italic font-serif text-sm transition cursor-pointer ${
-                  activeFormatBox.italic
-                    ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                    : 'text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-                }`}
-                title="Cursiva"
-              >
-                I
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  updateTextBox(
-                    activeFormatBox.id,
-                    { underline: !activeFormatBox.underline },
-                    'Subrayado'
-                  )
-                }
-                className={`w-8 h-8 rounded-lg underline text-sm transition cursor-pointer ${
-                  activeFormatBox.underline
-                    ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                    : 'text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-                }`}
-                title="Subrayado"
-              >
-                U
-              </button>
-            </div>
-          )}
-
-          {openSubMenu === 'color' && (
-            <div className="bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] rounded-2xl p-2.5 shadow-2xl border border-[var(--gf-border-strong)] flex items-center gap-2 bn-popover-in">
-              {TEXT_COLOR_SWATCHES.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => {
-                    updateTextBox(activeFormatBox.id, { color: hex }, 'Color de texto');
-                    setOpenSubMenu(null);
-                  }}
-                  className={`w-6 h-6 rounded-full border transition cursor-pointer ${
-                    activeFormatBox.color === hex
-                      ? 'scale-115 ring-2 ring-[var(--gf-accent)] border-[var(--gf-border-strong)]'
-                      : 'border-[var(--gf-border-strong)] hover:scale-110'
-                  }`}
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Cápsula Principal */}
-          <div className="flex items-center gap-1.5 bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] px-2.5 py-1.5 rounded-2xl shadow-2xl border border-[var(--gf-border-strong)]">
-            {/* 1. Botón circular desplegable de Tipografía */}
-            <button
-              type="button"
-              onClick={() => setOpenSubMenu((p) => (p === 'font' ? null : 'font'))}
-              className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
-                openSubMenu === 'font'
-                  ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                  : 'bg-[var(--gf-surface-elevated)] text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-              }`}
-              title="Seleccionar tipografía"
-            >
-              <ChevronDown className="w-4 h-4" />
-            </button>
-
-            {/* 2. Píldora de Tamaño de Fuente */}
-            <button
-              type="button"
-              onClick={() => setOpenSubMenu((p) => (p === 'size' ? null : 'size'))}
-              className={`h-8 px-3 rounded-xl font-medium text-xs tabular-nums transition cursor-pointer ${
-                openSubMenu === 'size'
-                  ? 'bg-[var(--gf-accent)] text-[var(--gf-accent-fg)]'
-                  : 'bg-[var(--gf-surface-elevated)] text-[var(--gf-text)] hover:bg-[var(--gf-surface-hover)]'
-              }`}
-              title="Tamaño de letra"
-            >
-              {activeFormatBox.fontSize}
-            </button>
-
-            {/* 3. Botón BI */}
-            <button
-              type="button"
-              onClick={() => setOpenSubMenu((p) => (p === 'bi' ? null : 'bi'))}
-              className={`h-8 px-2.5 rounded-xl flex items-center gap-0.5 transition cursor-pointer ${
-                openSubMenu === 'bi' ||
-                activeFormatBox.bold ||
-                activeFormatBox.italic ||
-                activeFormatBox.underline
-                  ? 'bg-[var(--gf-surface-elevated)] text-[var(--gf-accent)] border border-[var(--gf-accent-border)]'
-                  : 'text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)]'
-              }`}
-              title="Estilo de texto (Negrita, Cursiva, Subrayado)"
-            >
-              <span className="font-extrabold text-sm tracking-tighter">B</span>
-              <span className="italic font-serif text-sm">I</span>
-            </button>
-
-            {/* 4. Botón de Alineación de Párrafo */}
-            <button
-              type="button"
-              onClick={() => handleCycleAlignment(activeFormatBox)}
-              className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)] transition cursor-pointer"
-              title="Cambiar alineación (Izquierda / Centro / Derecha)"
-            >
-              {activeFormatBox.alignment === 'center' ? (
-                <AlignCenter className="w-4 h-4" />
-              ) : activeFormatBox.alignment === 'right' ? (
-                <AlignRight className="w-4 h-4" />
+                  <div className="w-[1px] h-4 bg-[var(--gf-border)] mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTextBox(activeFormatBox.id)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-rose-500/15 text-rose-400 transition cursor-pointer"
+                    title="Eliminar objeto de texto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                </>
               ) : (
-                <AlignLeft className="w-4 h-4" />
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTextId(activeFormatBox.id);
+                      setSelectedTextId(null);
+                    }}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-[var(--gf-surface-hover)] transition cursor-pointer"
+                    title="Editar contenido de texto"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Editar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicateTextBox(activeFormatBox)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-[var(--gf-surface-hover)] transition cursor-pointer"
+                    title="Duplicar objeto de texto"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Duplicar</span>
+                  </button>
+                  <div className="w-[1px] h-4 bg-[var(--gf-border)] mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTextBox(activeFormatBox.id)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-rose-500/15 text-rose-400 transition cursor-pointer"
+                    title="Eliminar objeto de texto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                </>
               )}
-            </button>
-
-            {/* 5. Botón de Lista con Viñetas */}
-            <button
-              type="button"
-              onClick={() => handleToggleBulletList(activeFormatBox)}
-              className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)] transition cursor-pointer"
-              title="Lista con viñetas"
-            >
-              <List className="w-4 h-4" />
-            </button>
-
-            {/* Separador vertical */}
-            <div className="w-[1px] h-5 bg-[var(--gf-border)] mx-0.5" />
-
-            {/* 6. Selector de Color del Texto */}
-            <button
-              type="button"
-              onClick={() => setOpenSubMenu((p) => (p === 'color' ? null : 'color'))}
-              className="w-6 h-6 rounded-full border-2 border-[var(--gf-border-strong)] shadow-sm transition hover:scale-110 cursor-pointer"
-              style={{ backgroundColor: activeFormatBox.color || '#000000' }}
-              title="Color del texto"
-            />
-
-            {/* 7. Acciones de Edición / Objeto */}
-            {editingTextId ? (
-              <button
-                type="button"
-                onClick={() => finishEditingIfNeeded(true)}
-                className="ml-1 h-7 px-2.5 rounded-xl bg-[var(--gf-accent)] hover:bg-[var(--gf-accent-hover)] text-[var(--gf-accent-fg)] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                title="Finalizar escritura para mover o redimensionar"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Listo</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingTextId(activeFormatBox.id);
-                    setSelectedTextId(null);
-                  }}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--gf-accent)] hover:bg-[var(--gf-surface-hover)] transition cursor-pointer"
-                  title="Editar contenido de texto"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateTextBox(activeFormatBox)}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--gf-text-secondary)] hover:bg-[var(--gf-surface-hover)] hover:text-[var(--gf-text)] transition cursor-pointer"
-                  title="Duplicar objeto de texto"
-                >
-                  <CopyPlus className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteTextBox(activeFormatBox.id)}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
-                  title="Eliminar objeto de texto"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </>
-            )}
+            </div>
           </div>
-        </div>
         );
       })()}
     </div>

@@ -8,6 +8,7 @@ import {
   Folder as FolderIcon,
   FolderPlus,
   Menu,
+  MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
@@ -46,6 +47,7 @@ import {
 } from '../utils/backupManager';
 import { AppDialogModal, type AppDialogConfig } from './AppDialogModal';
 import { CloudSyncPanel } from './CloudSyncPanel';
+import { ThemedSelect } from './ThemedSelect';
 
 interface LibraryViewProps {
   folders: Folder[];
@@ -145,6 +147,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [isTrashView, setIsTrashView] = useState(false);
   const [localDialog, setLocalDialog] = useState<AppDialogConfig | null>(null);
+  const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
 
   const showDialog = (cfg: AppDialogConfig) => {
     if (onOpenDialog) {
@@ -153,6 +156,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       setLocalDialog(cfg);
     }
   };
+
+  useEffect(() => {
+    if (!openCardMenuId) return;
+    const handleOutside = () => setOpenCardMenuId(null);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenCardMenuId(null);
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [openCardMenuId]);
 
   useEffect(() => {
     if (!showFooterMenu) return;
@@ -912,7 +929,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </header>
 
         {/* Notebooks Grid */}
-        <div className="p-6 md:p-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="p-4 sm:p-6 md:p-8 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-5 sm:gap-6">
           {sortedAndFilteredNotebooks.map((nb) => (
             <div
               key={nb.id}
@@ -967,14 +984,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 )}
 
                 {/* Top Badge & Actions */}
-                <div className="relative z-10 flex items-center justify-between pl-2">
-                  <span className="px-2 py-0.5 rounded-md bg-black/30 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-white/90">
+                <div className="relative z-20 flex items-center justify-between gap-2 pl-2">
+                  <span className="min-w-0 truncate px-2 py-0.5 rounded-md bg-black/30 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-white/90">
                     {PAPER_TEMPLATE_LABELS[nb.defaultTemplate] || nb.defaultTemplate}
                   </span>
 
                   <div
-                    className="flex items-center gap-1"
+                    className="relative shrink-0 flex items-center gap-1"
                     onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
                   >
                     {isTrashView ? (
                       <>
@@ -1007,45 +1025,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       <>
                         <button
                           type="button"
-                          onClick={() => void handleExportCardNotebook(nb)}
-                          className="p-1.5 rounded-lg bg-black/30 hover:bg-sky-500 text-white/80 hover:text-white transition opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-                          title="Exportar cuaderno (.tintelbook)"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                        {onUpdateNotebook && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingNotebook(nb);
-                              setEditNbTitle(nb.title);
-                              setEditNbFolderId(nb.folderId || '');
-                              setEditNbCoverColor(nb.coverColor);
-                            }}
-                            className="p-1.5 rounded-lg bg-black/30 hover:bg-[var(--gf-accent)] text-white/80 hover:text-[var(--gf-accent-fg)] transition opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-                            title="Renombrar o mover de carpeta"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            showDialog({
-                              kind: 'danger',
-                              title: 'Mover a la papelera',
-                              message: `¿Mover el cuaderno "${nb.title}" a la papelera?`,
-                              confirmLabel: 'Mover a papelera',
-                              onConfirm: () => onDeleteNotebook(nb.id),
-                            });
-                          }}
-                          className="p-1.5 rounded-lg bg-black/30 hover:bg-rose-500 text-white/80 hover:text-white transition opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
-                          title="Mover a papelera"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => onToggleFavorite(nb.id)}
                           className={`p-1.5 rounded-lg bg-black/30 hover:bg-black/50 text-white transition cursor-pointer ${
                             nb.favorite
@@ -1060,6 +1039,72 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             }`}
                           />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenCardMenuId((cur) => (cur === nb.id ? null : nb.id))
+                          }
+                          className={`p-1.5 rounded-lg bg-black/30 hover:bg-black/55 text-white/85 hover:text-white transition cursor-pointer ${
+                            openCardMenuId === nb.id
+                              ? 'opacity-100 bg-black/60'
+                              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+                          }`}
+                          title="Opciones del cuaderno"
+                        >
+                          <MoreVertical className="w-3.5 h-3.5" />
+                        </button>
+
+                        {openCardMenuId === nb.id && (
+                          <div
+                            className="absolute right-0 top-9 z-30 w-44 rounded-xl bg-[var(--gf-capsule-bg)] text-[var(--gf-text)] border border-[var(--gf-border-strong)] shadow-2xl p-1.5 text-xs bn-popover-in space-y-0.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenCardMenuId(null);
+                                void handleExportCardNotebook(nb);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-[var(--gf-surface-hover)] text-left transition cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                              <span className="truncate">Exportar (.tintelbook)</span>
+                            </button>
+                            {onUpdateNotebook && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenCardMenuId(null);
+                                  setEditingNotebook(nb);
+                                  setEditNbTitle(nb.title);
+                                  setEditNbFolderId(nb.folderId || '');
+                                  setEditNbCoverColor(nb.coverColor);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-[var(--gf-surface-hover)] text-left transition cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[var(--gf-accent)] shrink-0" />
+                                <span className="truncate">Editar / Mover</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenCardMenuId(null);
+                                showDialog({
+                                  kind: 'danger',
+                                  title: 'Mover a la papelera',
+                                  message: `¿Mover el cuaderno "${nb.title}" a la papelera?`,
+                                  confirmLabel: 'Mover a papelera',
+                                  onConfirm: () => onDeleteNotebook(nb.id),
+                                });
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-rose-500/15 text-rose-400 text-left transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">Mover a papelera</span>
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -1084,9 +1129,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     month: 'short',
                   })}
                 </span>
-                <span className={`${isTrashView ? 'text-rose-400/80 font-normal' : 'text-[var(--gf-accent)] font-medium group-hover:translate-x-0.5'} transition`}>
-                  {isTrashView ? 'En papelera' : 'Abrir →'}
-                </span>
+                {isTrashView && (
+                  <span className="text-rose-400/80 font-normal">En papelera</span>
+                )}
               </div>
             </div>
           ))}
@@ -1181,18 +1226,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <label className={`text-xs font-medium ${theme.libraryTextSecondary}`}>
                 Carpeta
               </label>
-              <select
+              <ThemedSelect
                 value={newFolderId}
-                onChange={(e) => setNewFolderId(e.target.value)}
-                className={`w-full px-3 py-2 rounded-xl border text-xs ${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText} focus:outline-none focus:border-[var(--gf-accent)]`}
-              >
-                <option value="">Sin carpeta (Vista general)</option>
-                {folders.map((fld) => (
-                  <option key={fld.id} value={fld.id}>
-                    {fld.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setNewFolderId}
+                className={`${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText}`}
+                options={[
+                  { value: '', label: 'Sin carpeta (Vista general)' },
+                  ...folders.map((fld) => ({ value: fld.id, label: fld.name })),
+                ]}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -1220,16 +1262,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   );
                   return (
                     <label
-                      className={`relative w-7 h-7 rounded-full transition cursor-pointer flex items-center justify-center ${
+                      className={`relative w-7 h-7 rounded-full transition cursor-pointer flex items-center justify-center ml-0.5 ${
                         isCustom
-                          ? 'scale-110 ring-2 ring-[var(--gf-accent)] ring-offset-2 ring-offset-[var(--gf-surface)]'
-                          : 'opacity-85 hover:opacity-100 border border-[var(--gf-border-strong)]'
+                          ? 'scale-110 ring-2 ring-[var(--gf-accent)] ring-offset-2 ring-offset-[var(--gf-surface)] border border-[var(--gf-border-strong)]'
+                          : 'border-[1.5px] border-dashed border-[var(--gf-border-strong)] hover:border-[var(--gf-accent)] hover:bg-[var(--gf-surface-hover)]'
                       }`}
-                      style={{
-                        background: isCustom
-                          ? newCoverColor
-                          : 'conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #ec4899, #ef4444)',
-                      }}
+                      style={isCustom ? { backgroundColor: newCoverColor } : undefined}
                       title="Color de portada personalizado"
                     >
                       <input
@@ -1239,11 +1277,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         className="sr-only"
                         aria-label="Color de portada personalizado"
                       />
-                      {!isCustom && (
-                        <span className="w-3.5 h-3.5 rounded-full bg-[var(--gf-surface)]/90 text-[var(--gf-text)] text-[10px] font-bold leading-none flex items-center justify-center shadow">
-                          +
-                        </span>
-                      )}
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[var(--gf-text)] text-[var(--gf-capsule-bg)] flex items-center justify-center text-[10px] font-bold leading-none shadow">
+                        +
+                      </span>
                     </label>
                   );
                 })()}
@@ -1260,33 +1296,35 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <label className={`text-xs font-medium ${theme.libraryTextSecondary}`}>
                   Plantilla de papel
                 </label>
-                <select
+                <ThemedSelect
                   value={newTemplate}
-                  onChange={(e) => setNewTemplate(e.target.value as PaperTemplate)}
-                  className={`w-full px-3 py-2 rounded-xl border text-xs ${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText} focus:outline-none focus:border-[var(--gf-accent)]`}
-                >
-                  <option value="cornell">Cornell Notes</option>
-                  <option value="grid">Cuadrícula (5mm)</option>
-                  <option value="ruled">Rayado Clásico</option>
-                  <option value="dotted">Punteado (Dot Grid)</option>
-                  <option value="blank">Hoja en Blanco</option>
-                </select>
+                  onChange={(val) => setNewTemplate(val as PaperTemplate)}
+                  className={`${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText}`}
+                  options={[
+                    { value: 'cornell', label: 'Cornell Notes' },
+                    { value: 'grid', label: 'Cuadrícula (5mm)' },
+                    { value: 'ruled', label: 'Rayado Clásico' },
+                    { value: 'dotted', label: 'Punteado (Dot Grid)' },
+                    { value: 'blank', label: 'Hoja en Blanco' },
+                  ]}
+                />
               </div>
 
               <div className="space-y-1">
                 <label className={`text-xs font-medium ${theme.libraryTextSecondary}`}>
                   Tono de hoja
                 </label>
-                <select
+                <ThemedSelect
                   value={newPaperColor}
-                  onChange={(e) => setNewPaperColor(e.target.value as PaperColor)}
-                  className={`w-full px-3 py-2 rounded-xl border text-xs ${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText} focus:outline-none focus:border-[var(--gf-accent)]`}
-                >
-                  <option value="cream">Crema Clásico</option>
-                  <option value="white">Blanco Puro</option>
-                  <option value="dark">Modo Noche</option>
-                  <option value="blueprint">Blueprint Técnico</option>
-                </select>
+                  onChange={(val) => setNewPaperColor(val as PaperColor)}
+                  className={`${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText}`}
+                  options={[
+                    { value: 'cream', label: 'Crema Clásico' },
+                    { value: 'white', label: 'Blanco Puro' },
+                    { value: 'dark', label: 'Modo Noche' },
+                    { value: 'blueprint', label: 'Blueprint Técnico' },
+                  ]}
+                />
               </div>
             </div>
 
@@ -1588,18 +1626,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <label className={`text-xs font-medium ${theme.libraryTextSecondary}`}>
                 Carpeta
               </label>
-              <select
+              <ThemedSelect
                 value={editNbFolderId}
-                onChange={(e) => setEditNbFolderId(e.target.value)}
-                className={`w-full px-3 py-2 rounded-xl border text-xs ${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText} focus:outline-none focus:border-[var(--gf-accent)]`}
-              >
-                <option value="">Sin carpeta (Vista general)</option>
-                {folders.map((fld) => (
-                  <option key={fld.id} value={fld.id}>
-                    {fld.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setEditNbFolderId}
+                className={`${theme.modalInputBg} ${theme.modalInputBorder} ${theme.modalInputText}`}
+                options={[
+                  { value: '', label: 'Sin carpeta (Vista general)' },
+                  ...folders.map((fld) => ({ value: fld.id, label: fld.name })),
+                ]}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -1627,16 +1662,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   );
                   return (
                     <label
-                      className={`relative w-7 h-7 rounded-full transition cursor-pointer flex items-center justify-center ${
+                      className={`relative w-7 h-7 rounded-full transition cursor-pointer flex items-center justify-center ml-0.5 ${
                         isCustom
-                          ? 'scale-110 ring-2 ring-[var(--gf-accent)] ring-offset-2 ring-offset-[var(--gf-surface)]'
-                          : 'opacity-85 hover:opacity-100 border border-[var(--gf-border-strong)]'
+                          ? 'scale-110 ring-2 ring-[var(--gf-accent)] ring-offset-2 ring-offset-[var(--gf-surface)] border border-[var(--gf-border-strong)]'
+                          : 'border-[1.5px] border-dashed border-[var(--gf-border-strong)] hover:border-[var(--gf-accent)] hover:bg-[var(--gf-surface-hover)]'
                       }`}
-                      style={{
-                        background: isCustom
-                          ? editNbCoverColor
-                          : 'conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #ec4899, #ef4444)',
-                      }}
+                      style={isCustom ? { backgroundColor: editNbCoverColor } : undefined}
                       title="Color de portada personalizado"
                     >
                       <input
@@ -1646,11 +1677,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         className="sr-only"
                         aria-label="Color de portada personalizado"
                       />
-                      {!isCustom && (
-                        <span className="w-3.5 h-3.5 rounded-full bg-[var(--gf-surface)]/90 text-[var(--gf-text)] text-[10px] font-bold leading-none flex items-center justify-center shadow">
-                          +
-                        </span>
-                      )}
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[var(--gf-text)] text-[var(--gf-capsule-bg)] flex items-center justify-center text-[10px] font-bold leading-none shadow">
+                        +
+                      </span>
                     </label>
                   );
                 })()}
