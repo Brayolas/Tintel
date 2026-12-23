@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none';"
+    />
+    <title>Abrir sesion en vivo - Tintel</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f6f8;
+        --surface: #ffffff;
+        --border: #d7dee6;
+        --text: #16202a;
+        --muted: #52606d;
+        --accent: #1d4ed8;
+        --accent-hover: #1e40af;
+        --accent-text: #ffffff;
+        --secondary-bg: #eef2f6;
+        --secondary-hover: #e2e8f0;
+        --secondary-text: #1f2933;
+        --error-bg: #fef2f2;
+        --error-border: #fecaca;
+        --error-text: #991b1b;
+        --status-text: #166534;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f141a;
+          --surface: #171f28;
+          --border: #2a3644;
+          --text: #e6edf3;
+          --muted: #9fb0c0;
+          --accent: #3b82f6;
+          --accent-hover: #2563eb;
+          --accent-text: #ffffff;
+          --secondary-bg: #232e3b;
+          --secondary-hover: #2d3b4b;
+          --secondary-text: #e6edf3;
+          --error-bg: #2b1417;
+          --error-border: #7f1d1d;
+          --error-text: #fca5a5;
+          --status-text: #86efac;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        line-height: 1.5;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 460px;
+        background-color: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 28px 24px;
+      }
+
+      h1 {
+        margin: 0 0 8px 0;
+        font-size: 1.25rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      p {
+        margin: 0 0 16px 0;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+
+      .meta-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        margin-bottom: 18px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background-color: var(--bg);
+        font-size: 0.9rem;
+      }
+
+      .meta-label {
+        color: var(--muted);
+      }
+
+      .meta-value {
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .error-box {
+        padding: 12px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--error-border);
+        background-color: var(--error-bg);
+        color: var(--error-text);
+        font-size: 0.92rem;
+        margin-bottom: 14px;
+      }
+
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font: inherit;
+        font-size: 0.95rem;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .btn-primary {
+        background-color: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .btn-primary:hover {
+        background-color: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        background-color: var(--secondary-bg);
+        color: var(--secondary-text);
+        border-color: var(--border);
+      }
+
+      .btn-secondary:hover {
+        background-color: var(--secondary-hover);
+      }
+
+      .feedback {
+        min-height: 1.4em;
+        margin: 12px 0 0 0;
+        font-size: 0.88rem;
+        color: var(--status-text);
+      }
+
+      .feedback.is-error {
+        color: var(--error-text);
+      }
+
+      .note {
+        margin: 16px 0 0 0;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" aria-labelledby="page-title">
+      <h1 id="page-title">Abrir sesion en vivo en Tintel</h1>
+      <p id="status-message">Validando el enlace en su navegador de forma local.</p>
+
+      <div id="mode-row" class="meta-row" hidden>
+        <span class="meta-label">Modo de acceso</span>
+        <span id="mode-label" class="meta-value"></span>
+      </div>
+
+      <div id="error-box" class="error-box" role="alert" hidden></div>
+
+      <div id="actions" class="actions" hidden>
+        <a id="open-tintel-btn" class="btn btn-primary" rel="noreferrer noopener" hidden>
+          Abrir en Tintel
+        </a>
+        <button id="copy-link-btn" type="button" class="btn btn-secondary" hidden>
+          Copiar enlace para pegar en Tintel
+        </button>
+      </div>
+
+      <p id="copy-feedback" class="feedback" role="status" aria-live="polite"></p>
+
+      <p class="note">
+        Esta pagina no realiza conexiones de red ni envia la clave de cifrado fuera de su dispositivo.
+        Si utiliza Tintel-Portable.exe en Windows, copie el enlace y peguelo dentro de la aplicacion.
+      </p>
+
+      <noscript>
+        <p class="error-box">
+          JavaScript es necesario para leer localmente el fragmento del enlace y abrir Tintel sin transmitir datos por la red.
+        </p>
+      </noscript>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+        var BASE64URL_PATTERN = /^[A-Za-z0-9_-]+={0,2}$/;
+        var EXPECTED_KEY_BYTES = 32;
+
+        var statusMessageEl = document.getElementById('status-message');
+        var modeRowEl = document.getElementById('mode-row');
+        var modeLabelEl = document.getElementById('mode-label');
+        var errorBoxEl = document.getElementById('error-box');
+        var actionsEl = document.getElementById('actions');
+        var openBtnEl = document.getElementById('open-tintel-btn');
+        var copyBtnEl = document.getElementById('copy-link-btn');
+        var copyFeedbackEl = document.getElementById('copy-feedback');
+
+        var didAutoRedirect = false;
+
+        function decodeBase64UrlLength(value) {
+          if (typeof value !== 'string' || value.length === 0 || !BASE64URL_PATTERN.test(value)) {
+            return -1;
+          }
+          var hasPadding = value.indexOf('=') !== -1;
+          if (hasPadding && value.length % 4 !== 0) {
+            return -1;
+          }
+          var unpadded = value.replace(/=+$/, '');
+          if (unpadded.length % 4 === 1) {
+            return -1;
+          }
+          var base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+          var padded = hasPadding
+            ? base64
+            : base64 + '==='.slice(0, (4 - (base64.length % 4)) % 4);
+          try {
+            return window.atob(padded).length;
+          } catch (_err) {
+            return -1;
+          }
+        }
+
+        function showInvalid(message) {
+          statusMessageEl.textContent = 'No es posible abrir la sesion con este enlace.';
+          errorBoxEl.textContent = message;
+          errorBoxEl.hidden = false;
+          modeRowEl.hidden = true;
+          actionsEl.hidden = true;
+          openBtnEl.hidden = true;
+          openBtnEl.removeAttribute('href');
+          copyBtnEl.hidden = true;
+          copyBtnEl.disabled = true;
+        }
+
+        function copyWithTextareaFallback(text) {
+          var textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.setAttribute('readonly', 'readonly');
+          textarea.style.position = 'fixed';
+          textarea.style.top = '-9999px';
+          textarea.style.left = '-9999px';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.focus();
+          textarea.select();
+          var ok = false;
+          try {
+            ok = document.execCommand('copy');
+          } catch (_err) {
+            ok = false;
+          }
+          document.body.removeChild(textarea);
+          return ok;
+        }
+
+        function setCopyFeedback(message, isError) {
+          copyFeedbackEl.textContent = message;
+          if (isError) {
+            copyFeedbackEl.className = 'feedback is-error';
+          } else {
+            copyFeedbackEl.className = 'feedback';
+          }
+        }
+
+        function bindCopyButton() {
+          copyBtnEl.addEventListener('click', function () {
+            var currentUrl = window.location.href;
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              navigator.clipboard.writeText(currentUrl).then(
+                function () {
+                  setCopyFeedback('Enlace copiado. Peguelo en Tintel para unirse.', false);
+                },
+                function () {
+                  if (copyWithTextareaFallback(currentUrl)) {
+                    setCopyFeedback('Enlace copiado. Peguelo en Tintel para unirse.', false);
+                  } else {
+                    setCopyFeedback(
+                      'No se pudo copiar automaticamente. Copie la direccion desde la barra del navegador.',
+                      true
+                    );
+                  }
+                }
+              );
+              return;
+            }
+            if (copyWithTextareaFallback(currentUrl)) {
+              setCopyFeedback('Enlace copiado. Peguelo en Tintel para unirse.', false);
+            } else {
+              setCopyFeedback(
+                'No se pudo copiar automaticamente. Copie la direccion desde la barra del navegador.',
+                true
+              );
+            }
+          });
+        }
+
+        if (window.location.search && window.location.search.length > 0) {
+          showInvalid(
+            'El enlace contiene parametros de consulta fuera del fragmento (#). Por seguridad, no se redirige ni se reenvian dichos parametros. Solicite un enlace nuevo desde Tintel.'
+          );
+          return;
+        }
+
+        var rawHash = window.location.hash || '';
+        var fragment = rawHash.charAt(0) === '#' ? rawHash.slice(1) : rawHash;
+        if (!fragment) {
+          showInvalid(
+            'El enlace esta incompleto o no incluye los datos de la sesion despues del simbolo #. Verifique que lo haya copiado completo.'
+          );
+          return;
+        }
+
+        var params;
+        try {
+          params = new URLSearchParams(fragment);
+        } catch (_err) {
+          showInvalid('El formato del fragmento del enlace no es valido.');
+          return;
+        }
+
+        var roomId = params.get('r') || '';
+        var roomKey = params.get('k') || '';
+        var roleToken = params.get('t') || '';
+        var mode = params.get('m') || '';
+
+        if (!ROOM_ID_PATTERN.test(roomId)) {
+          showInvalid('El identificador de sala del enlace no es valido o esta incompleto.');
+          return;
+        }
+
+        if (decodeBase64UrlLength(roomKey) !== EXPECTED_KEY_BYTES) {
+          showInvalid('La clave de cifrado del enlace no es valida o esta incompleta.');
+          return;
+        }
+
+        if (roleToken.trim().length === 0) {
+          showInvalid('El token de acceso del enlace no es valido o esta incompleto.');
+          return;
+        }
+
+        if (mode !== 'edit' && mode !== 'view') {
+          showInvalid('El modo de acceso del enlace no es valido. Debe ser edit o view.');
+          return;
+        }
+
+        var normalizedParams = new URLSearchParams();
+        normalizedParams.set('r', roomId);
+        normalizedParams.set('k', roomKey);
+        normalizedParams.set('t', roleToken);
+        normalizedParams.set('m', mode);
+
+        var appUrl = 'tintel://join#' + normalizedParams.toString();
+
+        modeLabelEl.textContent = mode === 'edit' ? 'Colaborador' : 'Solo lectura';
+        modeRowEl.hidden = false;
+        statusMessageEl.textContent =
+          'Se intento abrir Tintel automaticamente. Si la aplicacion no se abrio, use el boton inferior o copie el enlace.';
+
+        openBtnEl.setAttribute('href', appUrl);
+        openBtnEl.hidden = false;
+        copyBtnEl.hidden = false;
+        copyBtnEl.disabled = false;
+        actionsEl.hidden = false;
+
+        bindCopyButton();
+
+        window.setTimeout(function () {
+          if (didAutoRedirect) return;
+          didAutoRedirect = true;
+          window.location.href = appUrl;
+        }, 120);
+      })();
+    </script>
+  </body>
+</html>
